@@ -1,63 +1,65 @@
 # My_agent
 
-A portable coding agent for your laptop. It uses your laptop's CPU, filesystem, shell, Git, and project tools while sending model inference requests to your GPU server over your private Tailscale network.
+A compiled Go coding agent for your laptop. It runs project tools locally and uses your GPU server only for model inference over Tailscale. It has no Python runtime or Python packages to install.
 
-## First-time setup
+## One-time laptop setup
 
-Install Python 3.10+ and the Tailscale app on your laptop. Sign in to the **same Tailscale account** you used on the GPU server. Then:
-
-```bash
-git clone https://github.com/shazed-x/My_agent.git
-cd My_agent
-./setup.sh
-```
-
-The setup creates an isolated Python environment and installs the agent packages. It then checks Tailscale; if login is needed, it prints and opens a Tailscale login URL. Sign in, return to the terminal, and provide:
-
-1. The private gateway URL printed by `My_LLM` setup, for example `https://gpu-llm-server.your-tailnet.ts.net/v1`.
-2. The model alias (`default`, `coder`, or `reasoning`).
-3. The local project directory the agent can access.
-
-The GPU server is discovered automatically from Tailscale by its default name, `gpu-llm-server`; if it cannot be found, setup asks for its URL. You do not need an API key or environment-file edits: Tailscale login controls gateway access. Setup saves your URL and preferences privately and reuses them on later runs.
-
-## Run coding tasks
-
-Activate the environment if needed, then run:
+Install the Tailscale app and sign in to the same tailnet used by your GPU server. On Linux or macOS, run:
 
 ```bash
-source .venv/bin/activate
-my-agent --workspace /path/to/project "Inspect this project, run its tests, and fix failures"
-my-agent --workspace /path/to/project --model coder --stream "Review this code and improve error handling"
-my-agent --workspace /path/to/project  # interactive task prompt
+curl -fsSL https://raw.githubusercontent.com/shazed-x/My_agent/main/setup.sh | bash
 ```
 
-On Windows PowerShell, install Tailscale and Python 3.10+, then run:
+The installer downloads the correct prebuilt binary for your OS/CPU, places it in `~/.local/bin`, and launches setup. Setup opens the Tailscale login URL when needed, discovers `gpu-llm-server` on your tailnet, checks the gateway, and saves its settings privately. No API key or environment file is needed. If the binary directory is not already in `PATH`, add the line setup prints and reopen your terminal.
+
+Windows PowerShell (after installing Tailscale):
 
 ```powershell
-py -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m pip install -e .
-python -m agent.bootstrap
+$release = Invoke-RestMethod https://api.github.com/repos/shazed-x/My_agent/releases/latest
+$asset = $release.assets | Where-Object { $_.name -eq 'my-agent-windows-amd64.exe' }
+New-Item -ItemType Directory -Force "$HOME\\AppData\\Local\\MyAgent" | Out-Null
+Invoke-WebRequest $asset.browser_download_url -OutFile "$HOME\\AppData\\Local\\MyAgent\\my-agent.exe"
+& "$HOME\\AppData\\Local\\MyAgent\\my-agent.exe" setup
 ```
 
-On macOS, install Tailscale and Python 3.10+, then run `./setup.sh` from Terminal.
+On first use of Tailscale Serve, Tailscale may ask the tailnet admin to approve Serve once. The GPU server wizard supplies that link. Both the server and laptop must be signed in to the same tailnet.
 
-The agent can search/read files, create/edit files within the configured workspace, run allowlisted development commands with a timeout, and fetch HTTP(S) pages. The model runs on the GPU server; project tools execute on your laptop. Increase `GPU_AGENT_MAX_ITERATIONS` for longer tasks.
+## Code
+
+```bash
+my-agent --workspace ~/projects/my-app "Inspect this project, run its tests, and fix failures"
+my-agent --workspace ~/projects/my-app --model coder --stream "Improve error handling in the API client"
+my-agent --workspace ~/projects/my-app --model reasoning "Review the architecture and explain tradeoffs"
+```
+
+Aliases are `default`, `coder`, and `reasoning`. Running `my-agent` without a task prompts for one. Use `--workspace` to choose which local project the agent can access. The configured path is used when `--workspace` is omitted.
+
+## Tools
+
+- Search, list, and read project files
+- Create and edit files inside the selected workspace
+- Run local development commands through direct process execution (no shell expansion) with an allowlist and timeout
+- Fetch HTTP(S) pages
+- Stream text responses and run multi-step tool calls with a turn limit
+
+The tools run with your laptop user's permissions. The allowlist in `internal/tools/tools.go` can be extended for your development stack.
+
+## Build from source
+
+Install Go 1.22+:
+
+```bash
+go test ./...
+go build -o my-agent ./cmd/my-agent
+./my-agent setup
+```
+
+Releases include binaries for Linux amd64/arm64, macOS amd64/arm64, and Windows amd64. No Go compiler is needed when installing a release binary.
 
 ## Optional local API
 
-```bash
-my-agent --serve --host 127.0.0.1 --port 8080
-```
+Run `my-agent --serve --host 127.0.0.1 --port 8080` to expose `GET /health` and `POST /chat`. A request can include `prompt`, `model`, `workspace`, and `stream`. Keep the API bound to localhost unless you add authentication and network controls.
 
-This exposes `GET /health` and `POST /chat` locally. It has no separate authentication, so keep it bound to localhost unless you add access controls.
+## Related repository
 
-## Tests
-
-```bash
-python -m pytest -q
-python -m py_compile agent/*.py tests/test_agent.py
-```
-
-The server repository is [My_LLM](https://github.com/shazed-x/My_LLM). Install Tailscale on the laptop and GPU server, sign both into the same tailnet, and approve Tailscale Serve for the server when prompted. The agent connects to the server's private HTTPS URL; no public gateway port is required.
+[My_LLM](https://github.com/shazed-x/My_LLM) runs Ollama or vLLM and LiteLLM natively on the GPU server. The gateway is bound locally on the server and exposed privately with Tailscale Serve. No public API port is required.
