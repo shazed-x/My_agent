@@ -67,14 +67,19 @@ if [[ "$INTERACTIVE" == true ]]; then
   set_env LLM_BACKEND "$BACKEND"
   ask 'Gateway port' "$(get_env GATEWAY_PORT)" VALUE; [[ "$VALUE" =~ ^[0-9]+$ ]] && (( VALUE > 0 && VALUE < 65536 )) || die 'Gateway port must be 1-65535.'; set_env GATEWAY_PORT "$VALUE"
   if [[ "$BACKEND" == vllm ]]; then
-    ask 'Hugging Face model ID' "$(get_env VLLM_MODEL)" VALUE; set_env VLLM_MODEL "$VALUE"
+    ask 'Model URL or Hugging Face repo ID' "https://huggingface.co/$(get_env VLLM_MODEL)" VALUE
+    VALUE=${VALUE#https://huggingface.co/}; VALUE=${VALUE%/}
+    [[ "$VALUE" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+$ ]] || die 'Enter a Hugging Face URL or owner/model repo ID.'
+    set_env VLLM_MODEL "$VALUE"
     ask 'Maximum context length' "$(get_env MAX_MODEL_LEN)" VALUE; [[ "$VALUE" =~ ^[0-9]+$ ]] || die 'Context length must be numeric.'; set_env MAX_MODEL_LEN "$VALUE"
     ask 'GPU memory utilization (0.1-1.0)' "$(get_env GPU_MEMORY_UTILIZATION)" VALUE; set_env GPU_MEMORY_UTILIZATION "$VALUE"
     ask 'Tensor parallel size' "$(get_env TENSOR_PARALLEL_SIZE)" VALUE; [[ "$VALUE" =~ ^[1-9][0-9]*$ ]] || die 'Tensor parallel size must be positive.'; set_env TENSOR_PARALLEL_SIZE "$VALUE"
     read -r -s -p 'Hugging Face token (Enter keeps saved value): ' TOKEN </dev/tty; printf '\n'
     [[ -n "$TOKEN" ]] && set_env HF_TOKEN "$TOKEN"
   else
-    ask 'Default Ollama model tag' "$(get_env OLLAMA_DEFAULT_MODEL)" VALUE; set_env OLLAMA_DEFAULT_MODEL "$VALUE"
+    ask 'Ollama model URL or library tag' "$(get_env OLLAMA_DEFAULT_MODEL)" VALUE
+    VALUE=${VALUE#https://ollama.com/library/}; VALUE=${VALUE%/}
+    set_env OLLAMA_DEFAULT_MODEL "$VALUE"
     ask 'Ollama context length' "$(get_env OLLAMA_NUM_CTX)" VALUE; [[ "$VALUE" =~ ^[0-9]+$ ]] || die 'Context length must be numeric.'; set_env OLLAMA_NUM_CTX "$VALUE"
   fi
   ask_choice 'Enable private Tailscale access? (yes/no)' yes 'yes no' TS_ANSWER
@@ -104,13 +109,14 @@ set +a
 # LiteLLM must target the selected backend on the Compose network.
 if [[ "$LLM_BACKEND" == ollama ]]; then
   set_env LLM_MODEL "ollama/${OLLAMA_DEFAULT_MODEL}"
-  set_env LLM_API_BASE 'http://ollama:11434'
-  export LLM_MODEL="ollama/${OLLAMA_DEFAULT_MODEL}" LLM_API_BASE='http://ollama:11434'
+  set_env LLM_API_BASE 'http://127.0.0.1:11434'
+  export LLM_MODEL="ollama/${OLLAMA_DEFAULT_MODEL}" LLM_API_BASE='http://127.0.0.1:11434'
 else
   set_env LLM_MODEL "openai/${VLLM_MODEL}"
-  set_env LLM_API_BASE 'http://vllm:8000/v1'
-  export LLM_MODEL="openai/${VLLM_MODEL}" LLM_API_BASE='http://vllm:8000/v1'
+  set_env LLM_API_BASE "http://127.0.0.1:${VLLM_PORT:-8000}/v1"
+  export LLM_MODEL="openai/${VLLM_MODEL}" LLM_API_BASE="http://127.0.0.1:${VLLM_PORT:-8000}/v1"
 fi
+set_env LLM_BACKEND_KEY sk-local-backend
 if [[ "$API_KEY" == changeme ]]; then
   API_KEY="sk-gpu-$(openssl rand -hex 32)"
   set_env API_KEY "$API_KEY"
@@ -122,20 +128,21 @@ if ! command -v nvidia-smi >/dev/null || ! nvidia-smi >/dev/null 2>&1; then
 fi
 log 'GPU detected:'
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
-if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
-  log 'Installing Docker Engine and Compose v2.'
-  curl -fsSL https://get.docker.com | "${SUDO[@]}" sh
+log 'Installing native Python environment; Docker is not used.'
+"${SUDO[@]}" apt-get update -qq
+"${SUDO[@]}" apt-get install -y python3-venv python3-pip curl
+NATIVE_ROOT=/opt/gpu-llm-server
+"${SUDO[@]}" mkdir -p "$NATIVE_ROOT"
+"${SUDO[@]}" python3 -m venv "$NATIVE_ROOT/gateway-venv"
+"${SUDO[@]}" "$NATIVE_ROOT/gateway-venv/bin/pip" install --upgrade pip
+"${SUDO[@]}" "$NATIVE_ROOT/gateway-venv/bin/pip" install 'litellm[proxy]'
+if [[ "$LLM_BACKEND" == vllm ]]; then
+  "${SUDO[@]}" python3 -m venv "$NATIVE_ROOT/vllm-venv"
+  "${SUDO[@]}" "$NATIVE_ROOT/vllm-venv/bin/pip" install --upgrade pip
+  "${SUDO[@]}" "$NATIVE_ROOT/vllm-venv/bin/pip" install vllm
+else
+  if ! command -v ollama >/dev/null; then curl -fsSL https://ollama.com/install.sh | "${SUDO[@]}" sh; fi
 fi
-"${SUDO[@]}" systemctl enable --now docker
-if ! dpkg-query -W -f='${Status}' nvidia-container-toolkit 2>/dev/null | grep -q 'install ok installed'; then
-  log 'Installing NVIDIA Container Toolkit.'
-  curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | "${SUDO[@]}" gpg --dearmor --yes -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
-  curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#' | "${SUDO[@]}" tee /etc/apt/sources.list.d/nvidia-container-toolkit.list >/dev/null
-  "${SUDO[@]}" apt-get update -qq
-  "${SUDO[@]}" apt-get install -y nvidia-container-toolkit
-fi
-"${SUDO[@]}" nvidia-ctk runtime configure --runtime=docker
-"${SUDO[@]}" systemctl restart docker
 
 TAILSCALE_ENABLED=false
 if [[ "${TAILSCALE_ENABLE:-true}" == true ]]; then
@@ -157,11 +164,58 @@ if command -v ufw >/dev/null && "${SUDO[@]}" ufw status | grep -q 'Status: activ
   [[ "$EXPOSE_PUBLIC_PORT" != true ]] || "${SUDO[@]}" ufw allow "${GATEWAY_PORT:-4000}/tcp"
 fi
 
-docker compose --profile "$LLM_BACKEND" up -d
 if [[ "$LLM_BACKEND" == ollama ]]; then
-  until docker exec gpu-ollama ollama list >/dev/null 2>&1; do sleep 2; done
-  docker exec gpu-ollama ollama pull "$OLLAMA_DEFAULT_MODEL"
+  "${SUDO[@]}" systemctl enable --now ollama
+  until ollama list >/dev/null 2>&1; do sleep 2; done
+  ollama pull "$OLLAMA_DEFAULT_MODEL"
 fi
+"${SUDO[@]}" install -m 600 .env "$NATIVE_ROOT/server.env"
+if [[ "$LLM_BACKEND" == vllm ]]; then
+  "${SUDO[@]}" tee "$NATIVE_ROOT/run-backend.sh" >/dev/null <<'RUNNER'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+set -a; . /opt/gpu-llm-server/server.env; set +a
+exec /opt/gpu-llm-server/vllm-venv/bin/vllm serve "$VLLM_MODEL" --host 127.0.0.1 --port "${VLLM_PORT:-8000}" --max-model-len "$MAX_MODEL_LEN" --gpu-memory-utilization "$GPU_MEMORY_UTILIZATION" --tensor-parallel-size "$TENSOR_PARALLEL_SIZE" --enable-auto-tool-choice --tool-call-parser hermes
+RUNNER
+  "${SUDO[@]}" chmod 755 "$NATIVE_ROOT/run-backend.sh"
+  BACKEND_EXEC="$NATIVE_ROOT/run-backend.sh"
+else
+  BACKEND_EXEC=/usr/bin/ollama
+fi
+if [[ "$LLM_BACKEND" == vllm ]]; then
+  "${SUDO[@]}" tee /etc/systemd/system/gpu-llm-backend.service >/dev/null <<UNIT
+[Unit]
+Description=Native vLLM model server
+After=network-online.target
+[Service]
+Type=simple
+User=root
+ExecStart=$BACKEND_EXEC
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+UNIT
+  "${SUDO[@]}" systemctl daemon-reload
+  "${SUDO[@]}" systemctl enable --now gpu-llm-backend
+fi
+"${SUDO[@]}" tee /etc/systemd/system/gpu-llm-gateway.service >/dev/null <<UNIT
+[Unit]
+Description=LiteLLM API gateway
+After=network-online.target
+[Service]
+Type=simple
+User=root
+WorkingDirectory=$SCRIPT_DIR
+EnvironmentFile=$NATIVE_ROOT/server.env
+ExecStart=$NATIVE_ROOT/gateway-venv/bin/litellm --config $SCRIPT_DIR/litellm_config.yaml --host 127.0.0.1 --port ${GATEWAY_PORT:-4000}
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+UNIT
+"${SUDO[@]}" systemctl daemon-reload
+"${SUDO[@]}" systemctl enable --now gpu-llm-gateway
 TAILSCALE_URL=''
 if [[ "$TAILSCALE_ENABLED" == true ]]; then
   "${SUDO[@]}" tailscale serve --bg "${GATEWAY_PORT:-4000}"

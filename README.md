@@ -2,7 +2,7 @@
 
 Run open source model inference on an NVIDIA GPU server and use it from your laptop. **Inference runs on the server; the agent and project tools run locally on the laptop.** This lets the agent inspect and edit your laptop project and run its development commands without copying the project to the GPU machine.
 
-The repository contains a Compose deployment (`vLLM` or `Ollama` behind LiteLLM), a Python coding agent, shell scripts, and tests.
+The repository contains a native Linux deployment (`vLLM` or `Ollama` behind LiteLLM), a Python coding agent, shell scripts, and tests.
 
 ## Architecture
 
@@ -39,7 +39,7 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-The script checks the Ubuntu version and NVIDIA driver, installs Docker/Compose and NVIDIA Container Toolkit if missing, configures LiteLLM for the selected backend, and starts the selected Compose profile. Tailscale login is enabled by default: setup prints a browser login link, waits for you to approve the GPU server, then configures Tailscale Serve for the gateway. Ollama setup pulls `OLLAMA_DEFAULT_MODEL`.
+The script checks Ubuntu and the NVIDIA driver, installs native Python tools and LiteLLM, installs the selected backend without Docker, configures systemd services, and connects LiteLLM to the selected local model endpoint. Tailscale login is enabled by default: setup prints a browser login link, waits for you to approve the GPU server, then configures Tailscale Serve for the gateway. Ollama setup pulls `OLLAMA_DEFAULT_MODEL`.
 
 ### One-time Tailscale connection
 
@@ -55,11 +55,7 @@ After deployment, the gateway is on port 4000. Run the health check on the serve
 ./scripts/healthcheck.sh
 ```
 
-The check confirms host GPU visibility, authenticated `/v1/models`, and a chat completion round trip. It requires `curl` and a loaded model. View service logs with:
-
-```bash
-docker compose logs -f litellm vllm ollama
-```
+The check confirms host GPU visibility, authenticated `/v1/models`, and a chat completion round trip. It requires `curl` and a loaded model. The server setup and runtime do not use Docker; the `docker-compose.yml` is retained as an optional alternative. View service logs with `sudo journalctl -u gpu-llm-gateway -f` and, for vLLM, `sudo journalctl -u gpu-llm-backend -f`. Ollama logs are available with `sudo journalctl -u ollama -f`.
 
 Only the selected backend profile is started by setup. To select another backend, change `LLM_BACKEND` in `.env` and rerun `./setup.sh`.
 
@@ -191,7 +187,7 @@ Common issues:
 - **Connection refused:** keep the SSH tunnel running; check that LiteLLM is healthy and listening on server port 4000.
 - **401/invalid key:** use the exact server `API_KEY`; restart the tunnel after network changes if needed.
 - **Model unavailable:** check `LLM_BACKEND`, configured model names, Ollama pulls, and service logs.
-- **Out of memory:** choose a smaller/quantized model or reduce context length, GPU memory utilization, or concurrency.
+- **Out of memory:** choose a smaller/quantized model or reduce context length, GPU memory utilization, or concurrency. vLLM installation requires a compatible NVIDIA driver and can download large Python packages.
 - **Agent cannot see project files:** confirm `GPU_AGENT_WORKSPACE` points to the intended laptop project and that the laptop user can read/write it.
 - **Command rejected:** add the executable name to the allowlist in `agent/tools.py`; commands are deliberately restricted to listed executables.
 
