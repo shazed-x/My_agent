@@ -55,7 +55,7 @@ func main() {
 	if *workspace == "" {
 		*workspace, _ = os.Getwd()
 	}
-	root, err := filepath.Abs(*workspace)
+	root, err := workspaceRoot(*workspace)
 	if err != nil {
 		fatal(err)
 	}
@@ -115,7 +115,12 @@ func serveAPI(cfg config.Config, host string, port int) error {
 		if root == "" {
 			root, _ = os.Getwd()
 		}
-		root, _ = filepath.Abs(root)
+		var err error
+		root, err = workspaceRoot(root)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		a := agent.Agent{BaseURL: cfg.BaseURL, Model: input.Model, MaxIterations: cfg.MaxIterations, Tools: tools.Registry{Root: root, Timeout: 120 * time.Second}}
 		if input.Stream {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -302,6 +307,24 @@ func humanSize(size int64) string {
 		index++
 	}
 	return fmt.Sprintf("%.1f %s", value, units[index])
+}
+
+func workspaceRoot(value string) (string, error) {
+	if strings.TrimSpace(value) == "" {
+		value, _ = os.Getwd()
+	}
+	root, err := filepath.Abs(value)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return "", fmt.Errorf("workspace %q does not exist; pass the path to an existing project directory", root)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("workspace %q is not a directory; pass the path to an existing project directory", root)
+	}
+	return root, nil
 }
 
 func tailscaleLogin() error {

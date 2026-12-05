@@ -27,12 +27,14 @@ On first use of Tailscale Serve, Tailscale may ask the tailnet admin to approve 
 ## Code
 
 ```bash
-my-agent --workspace ~/projects/my-app "Inspect this project, run its tests, and fix failures"
-my-agent --workspace ~/projects/my-app --model coder --stream "Improve error handling in the API client"
-my-agent --workspace ~/projects/my-app --model reasoning "Review the architecture and explain tradeoffs"
+my-agent --workspace ~/projects/EXISTING_PROJECT "Inspect this project, run its tests, and fix failures"
+my-agent --workspace ~/projects/EXISTING_PROJECT --model coder --stream "Improve error handling in the API client"
+my-agent --workspace ~/projects/EXISTING_PROJECT --model reasoning "Review the architecture and explain tradeoffs"
 ```
 
 Aliases are `default`, `coder`, and `reasoning`. Running `my-agent` without a task prompts for one. Use `--workspace` to choose which local project the agent can access. The configured path is used when `--workspace` is omitted.
+
+The workspace path must already exist. You can `cd` into a project and run `my-agent "your task"`, or pass its real path with `--workspace`; do not copy `EXISTING_PROJECT` literally.
 
 ## Ollama models on the GPU server
 

@@ -40,3 +40,9 @@ func TestNormalizeOllamaModel(t *testing.T) {
 		t.Fatalf("alias changed = %q", got)
 	}
 }
+
+func TestWorkspaceRootRejectsMissingDirectory(t *testing.T) {
+	if _, err := workspaceRoot(filepath.Join(t.TempDir(), "missing-project")); err == nil {
+		t.Fatal("expected missing workspace to be rejected")
+	}
+}

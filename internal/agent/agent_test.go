@@ -92,6 +92,14 @@ func TestRepeatedToolCallStopsLoop(t *testing.T) {
 	}
 }
 
+func TestCanonicalArgumentsNormalizeEquivalentPaths(t *testing.T) {
+	first := canonicalArguments(json.RawMessage(`{"path":"."}`))
+	second := canonicalArguments(json.RawMessage(`{"path":"./"}`))
+	if first != second {
+		t.Fatalf("equivalent paths differ: %s != %s", first, second)
+	}
+}
+
 func TestStreamCanCallTools(t *testing.T) {
 	root := t.TempDir()
 	calls := 0

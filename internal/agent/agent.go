@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -113,15 +114,11 @@ func (a *Agent) executeToolCalls(calls []ToolCall, messages *[]Message, seen map
 				arguments = json.RawMessage(decoded)
 			}
 		}
-		var decoded any
-		if err := json.Unmarshal(arguments, &decoded); err != nil {
-			decoded = string(arguments)
-		}
-		canonical, _ := json.Marshal(decoded)
-		signature := call.Function.Name + ":" + string(canonical)
+		canonical := canonicalArguments(arguments)
+		signature := call.Function.Name + ":" + canonical
 		seen[signature]++
 		if a.OnTool != nil {
-			a.OnTool(call.Function.Name, shortArguments(string(canonical), 240))
+			a.OnTool(call.Function.Name, shortArguments(canonical, 240))
 		}
 		if seen[signature] > 2 {
 			return fmt.Errorf("stopped a model loop: repeated %s with identical arguments; try a more specific task or another model alias", call.Function.Name)
@@ -136,6 +133,23 @@ func (a *Agent) executeToolCalls(calls []ToolCall, messages *[]Message, seen map
 		*messages = append(*messages, Message{Role: "tool", ToolCallID: call.ID, Content: output})
 	}
 	return nil
+}
+
+func canonicalArguments(raw json.RawMessage) string {
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		value = string(raw)
+	}
+	if fields, ok := value.(map[string]any); ok {
+		if path, ok := fields["path"].(string); ok {
+			fields["path"] = filepath.Clean(path)
+		}
+	}
+	canonical, err := json.Marshal(value)
+	if err != nil {
+		return string(raw)
+	}
+	return string(canonical)
 }
 
 func (a *Agent) complete(ctx context.Context, payload request, dst any) error {
