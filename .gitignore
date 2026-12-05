@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+hf_cache/
+ollama_data/
+*.log
+.env.agent
+.venv/
+
+.pytest_cache/
