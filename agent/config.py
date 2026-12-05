@@ -1,6 +1,14 @@
 """Portable runtime configuration for the remote GPU agent."""
 from dataclasses import dataclass
 import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+if os.name == "nt":
+    _config_file = Path(os.environ.get("APPDATA", Path.home())) / "MyAgent" / ".env"
+else:
+    _config_file = Path.home() / ".config" / "my-agent" / ".env"
+load_dotenv(_config_file)
 
 
 @dataclass(frozen=True)
