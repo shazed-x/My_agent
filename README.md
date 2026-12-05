@@ -30,7 +30,7 @@ cp .env.example .env
 nano .env
 ```
 
-Set `LLM_BACKEND=vllm` or `LLM_BACKEND=ollama` and review the model and GPU settings. Keep `EXPOSE_PUBLIC_PORT=false` when accessing through SSH or Tailscale. An API key set to `changeme` is replaced with a generated key by `setup.sh`.
+Run setup and answer the prompts for backend, model, GPU options, and Tailscale. Press Enter to keep a suggested/default value. The wizard saves settings to `.env` with owner-only permissions and generates an API key if needed. Keep public exposure disabled when using Tailscale. For unattended deployment, edit `.env` first and run `./setup.sh --non-interactive`.
 
 Run setup:
 
@@ -39,7 +39,7 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-The script checks the Ubuntu version and NVIDIA driver, installs Docker/Compose and NVIDIA Container Toolkit if missing, and starts the selected Compose profile. Tailscale login is enabled by default: setup prints a browser login link, waits for you to approve the GPU server, then configures Tailscale Serve for the gateway. Ollama setup pulls `OLLAMA_DEFAULT_MODEL`.
+The script checks the Ubuntu version and NVIDIA driver, installs Docker/Compose and NVIDIA Container Toolkit if missing, configures LiteLLM for the selected backend, and starts the selected Compose profile. Tailscale login is enabled by default: setup prints a browser login link, waits for you to approve the GPU server, then configures Tailscale Serve for the gateway. Ollama setup pulls `OLLAMA_DEFAULT_MODEL`.
 
 ### One-time Tailscale connection
 
