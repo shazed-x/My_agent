@@ -1,6 +1,5 @@
 """Cross-platform first-run setup for the laptop agent."""
 import os
-import getpass
 import json
 from pathlib import Path
 import shutil
@@ -76,9 +75,8 @@ def main() -> None:
         raise SystemExit("A GPU server URL is required.")
     if not base_url.endswith("/v1"):
         base_url += "/v1"
-    api_key = getpass.getpass("GPU server API key (input hidden): ").strip()
-    if not api_key:
-        raise SystemExit("An API key is required.")
+    # LiteLLM auth is intentionally disabled; access is restricted by Tailscale Serve.
+    api_key = "tailscale-private"
     model = input("Default model alias [coder] (default/coder/reasoning): ").strip() or "coder"
     if model not in ALIASES:
         raise SystemExit("Choose default, coder, or reasoning.")

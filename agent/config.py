@@ -14,7 +14,8 @@ load_dotenv(_config_file)
 @dataclass(frozen=True)
 class Settings:
     base_url: str = os.getenv("GPU_AGENT_BASE_URL", "http://127.0.0.1:4000/v1")
-    api_key: str = os.getenv("GPU_AGENT_API_KEY", "")
+    # LiteLLM auth is off when the gateway is reachable only through Tailscale Serve.
+    api_key: str = os.getenv("GPU_AGENT_API_KEY", "tailscale-private")
     model: str = os.getenv("GPU_AGENT_MODEL", "default")
     max_iterations: int = int(os.getenv("GPU_AGENT_MAX_ITERATIONS", "16"))
     workspace: str = os.getenv("GPU_AGENT_WORKSPACE", os.getcwd())
