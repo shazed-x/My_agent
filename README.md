@@ -41,8 +41,12 @@ Aliases are `default`, `coder`, and `reasoning`. Running `my-agent` without a ta
 - Run local development commands through direct process execution (no shell expansion) with an allowlist and timeout
 - Fetch HTTP(S) pages
 - Stream text responses and run multi-step tool calls with a turn limit
+- Print tool names and shortened JSON arguments so you can see what the agent is doing
+- Detect repeated identical tool calls, reuse the earlier result once, then stop a stuck model loop
 
-The tools run with your laptop user's permissions. The allowlist in `internal/tools/tools.go` can be extended for your development stack.
+File tools are confined to the selected workspace. Commands run directly (without shell parsing) from that directory, under your laptop user's account, and use an executable allowlist in `internal/tools/tools.go`; command arguments can still reach other local resources, so only run it on projects you trust. Review the allowlist before extending it.
+
+The agent is an extensible local coding CLI inspired by Codex, Claude Code, and OpenCode workflows. It is not a hosted cloud workspace: model inference runs on your private GPU gateway, while files and development commands stay on your computer.
 
 ## Build from source
 

@@ -71,3 +71,49 @@ func TestStream(t *testing.T) {
 		t.Fatalf("got %q", b.String())
 	}
 }
+
+func TestRepeatedToolCallStopsLoop(t *testing.T) {
+	root := t.TempDir()
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		args, _ := json.Marshal(map[string]string{"path": "."})
+		payload := map[string]any{"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{"id": "c1", "type": "function", "function": map[string]string{"name": "list_files", "arguments": string(args)}}}}}}}
+		_ = json.NewEncoder(w).Encode(payload)
+	}))
+	defer server.Close()
+	a := Agent{BaseURL: server.URL + "/v1", Model: "coder", MaxIterations: 16, Tools: tools.Registry{Root: root}}
+	_, err := a.Run(context.Background(), "inspect this project")
+	if err == nil || !strings.Contains(err.Error(), "stopped a model loop") {
+		t.Fatalf("expected loop guard error, got %v", err)
+	}
+	if calls != 3 {
+		t.Fatalf("expected 3 gateway calls before stopping, got %d", calls)
+	}
+}
+
+func TestStreamCanCallTools(t *testing.T) {
+	root := t.TempDir()
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "text/event-stream")
+		if calls == 1 {
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"write_file\",\"arguments\":\"{\\\"path\\\":\\\"stream.txt\\\",\\\"content\\\":\\\"ok\\\"}\"}}]}}]}\n\ndata: [DONE]\n\n"))
+			return
+		}
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"finished\"}}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer server.Close()
+	var output strings.Builder
+	a := Agent{BaseURL: server.URL + "/v1", Model: "coder", MaxIterations: 4, Tools: tools.Registry{Root: root}}
+	if err := a.Stream(context.Background(), "create a file", &output); err != nil {
+		t.Fatal(err)
+	}
+	if output.String() != "finished" || calls != 2 {
+		t.Fatalf("output=%q gateway_calls=%d", output.String(), calls)
+	}
+	if b, err := os.ReadFile(filepath.Join(root, "stream.txt")); err != nil || string(b) != "ok" {
+		t.Fatalf("file=%q err=%v", b, err)
+	}
+}
