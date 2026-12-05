@@ -149,6 +149,13 @@ fi
 TAILSCALE_ENABLED=false
 if [[ "${TAILSCALE_ENABLE:-true}" == true ]]; then
   command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | "${SUDO[@]}" sh
+  if ! "${SUDO[@]}" systemctl enable --now tailscaled; then
+    die 'Could not start tailscaled. Check `systemctl status tailscaled` and `journalctl -u tailscaled`.'
+  fi
+  for _ in {1..20}; do
+    "${SUDO[@]}" tailscale status >/dev/null 2>&1 && break
+    sleep 1
+  done
   if [[ -n "${TAILSCALE_AUTHKEY:-}" ]]; then
     "${SUDO[@]}" tailscale up --authkey="$TAILSCALE_AUTHKEY" --hostname="${TAILSCALE_HOSTNAME:-gpu-llm-server}" --accept-routes
   else
