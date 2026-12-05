@@ -6,6 +6,17 @@ SUDO=()
 (( EUID == 0 )) || SUDO=(sudo)
 log() { printf '[%s] %s\n' "$(date -Is)" "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+SYSTEMD=false
+[[ "$(ps -p 1 -o comm= 2>/dev/null | tr -d ' ')" != systemd ]] || SYSTEMD=true
+start_background() {
+  local name=$1; shift
+  local pidfile="/var/run/${name}.pid" logfile="/var/log/${name}.log" pid=''
+  if [[ -f "$pidfile" ]]; then pid=$(<"$pidfile"); fi
+  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then log "$name is already running (PID $pid)."; return; fi
+  nohup "$@" </dev/null >>"$logfile" 2>&1 &
+  printf '%s\n' "$!" >"$pidfile"
+  log "Started $name (PID $(<"$pidfile")); logs: $logfile"
+}
 usage() { printf 'Usage: %s [--non-interactive]\n' "$0"; }
 INTERACTIVE=true
 while (($#)); do
@@ -136,7 +147,7 @@ NATIVE_ROOT=/opt/gpu-llm-server
 "${SUDO[@]}" python3 -m venv "$NATIVE_ROOT/gateway-venv"
 "${SUDO[@]}" "$NATIVE_ROOT/gateway-venv/bin/pip" install --upgrade pip
 "${SUDO[@]}" "$NATIVE_ROOT/gateway-venv/bin/pip" install 'litellm[proxy]'
-"${SUDO[@]}" "$NATIVE_ROOT/gateway-venv/bin/pip" install 'huggingface_hub[cli]'
+"${SUDO[@]}" "$NATIVE_ROOT/gateway-venv/bin/pip" install huggingface_hub
 "${SUDO[@]}" "$NATIVE_ROOT/gateway-venv/bin/hf" --version
 if [[ "$LLM_BACKEND" == vllm ]]; then
   "${SUDO[@]}" python3 -m venv "$NATIVE_ROOT/vllm-venv"
@@ -149,22 +160,30 @@ fi
 TAILSCALE_ENABLED=false
 if [[ "${TAILSCALE_ENABLE:-true}" == true ]]; then
   command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | "${SUDO[@]}" sh
-  if ! "${SUDO[@]}" systemctl enable --now tailscaled; then
-    die 'Could not start tailscaled. Check `systemctl status tailscaled` and `journalctl -u tailscaled`.'
+  TS_SOCKET=/var/run/tailscale/tailscaled.sock
+  if [[ "$SYSTEMD" == true ]]; then
+    "${SUDO[@]}" systemctl enable --now tailscaled || die 'Could not start tailscaled; inspect journalctl -u tailscaled.'
+  else
+    "${SUDO[@]}" mkdir -p /var/lib/tailscale /var/run/tailscale
+    if ! pgrep -f 'tailscaled.*tailscaled.sock' >/dev/null; then
+      "${SUDO[@]}" nohup tailscaled --state=/var/lib/tailscale/tailscaled.state --socket="$TS_SOCKET" --tun=userspace-networking --socks5-server=127.0.0.1:1055 </dev/null >>/var/log/tailscaled.log 2>&1 &
+      sleep 2
+    fi
   fi
+  tailscale_cmd() { "${SUDO[@]}" tailscale --socket="$TS_SOCKET" "$@"; }
   for _ in {1..20}; do
-    "${SUDO[@]}" tailscale status >/dev/null 2>&1 && break
+    tailscale_cmd status >/dev/null 2>&1 && break
     sleep 1
   done
   if [[ -n "${TAILSCALE_AUTHKEY:-}" ]]; then
-    "${SUDO[@]}" tailscale up --authkey="$TAILSCALE_AUTHKEY" --hostname="${TAILSCALE_HOSTNAME:-gpu-llm-server}" --accept-routes
+    tailscale_cmd up --authkey="$TAILSCALE_AUTHKEY" --hostname="${TAILSCALE_HOSTNAME:-gpu-llm-server}" --accept-routes
   else
-    TS_STATE=$("${SUDO[@]}" tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("BackendState", "Stopped"))' 2>/dev/null || true)
+    TS_STATE=$(tailscale_cmd status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("BackendState", "Stopped"))' 2>/dev/null || true)
     if [[ "$TS_STATE" != Running ]]; then
       log 'Open the Tailscale login URL printed next to add this GPU server to your tailnet.'
-      "${SUDO[@]}" tailscale up --hostname="${TAILSCALE_HOSTNAME:-gpu-llm-server}" --accept-routes || true
+      tailscale_cmd up --hostname="${TAILSCALE_HOSTNAME:-gpu-llm-server}" --accept-routes || true
       read -r -p 'After approving the GPU server in your browser, press Enter: ' </dev/tty
-      "${SUDO[@]}" tailscale up --hostname="${TAILSCALE_HOSTNAME:-gpu-llm-server}" --accept-routes
+      tailscale_cmd up --hostname="${TAILSCALE_HOSTNAME:-gpu-llm-server}" --accept-routes
     fi
   fi
   TAILSCALE_ENABLED=true
@@ -174,12 +193,16 @@ if command -v ufw >/dev/null && "${SUDO[@]}" ufw status | grep -q 'Status: activ
 fi
 
 if [[ "$LLM_BACKEND" == ollama ]]; then
-  "${SUDO[@]}" systemctl enable --now ollama
+  if [[ "$SYSTEMD" == true ]]; then
+    "${SUDO[@]}" systemctl enable --now ollama
+  else
+    start_background ollama-server ollama serve
+  fi
   until ollama list >/dev/null 2>&1; do sleep 2; done
   ollama pull "$OLLAMA_DEFAULT_MODEL"
 fi
 "${SUDO[@]}" install -m 600 .env "$NATIVE_ROOT/server.env"
-if [[ "$LLM_BACKEND" == vllm ]]; then
+if [[ "$LLM_BACKEND" == vllm && "$SYSTEMD" == true ]]; then
   "${SUDO[@]}" tee "$NATIVE_ROOT/run-backend.sh" >/dev/null <<'RUNNER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
@@ -207,7 +230,10 @@ WantedBy=multi-user.target
 UNIT
   "${SUDO[@]}" systemctl daemon-reload
   "${SUDO[@]}" systemctl enable --now gpu-llm-backend
+elif [[ "$LLM_BACKEND" == vllm ]]; then
+  start_background gpu-llm-backend "$BACKEND_EXEC"
 fi
+if [[ "$SYSTEMD" == true ]]; then
 "${SUDO[@]}" tee /etc/systemd/system/gpu-llm-gateway.service >/dev/null <<UNIT
 [Unit]
 Description=LiteLLM API gateway
@@ -225,10 +251,13 @@ WantedBy=multi-user.target
 UNIT
 "${SUDO[@]}" systemctl daemon-reload
 "${SUDO[@]}" systemctl enable --now gpu-llm-gateway
+else
+  start_background gpu-llm-gateway "$NATIVE_ROOT/gateway-venv/bin/litellm" --config "$SCRIPT_DIR/litellm_config.yaml" --host 127.0.0.1 --port "${GATEWAY_PORT:-4000}"
+fi
 TAILSCALE_URL=''
 if [[ "$TAILSCALE_ENABLED" == true ]]; then
-  "${SUDO[@]}" tailscale serve --bg "${GATEWAY_PORT:-4000}"
-  TAILSCALE_DNS=$("${SUDO[@]}" tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"].get("DNSName", "").rstrip("."))')
+  tailscale_cmd serve --bg "${GATEWAY_PORT:-4000}"
+  TAILSCALE_DNS=$(tailscale_cmd status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"].get("DNSName", "").rstrip("."))')
   [[ -n "$TAILSCALE_DNS" ]] && TAILSCALE_URL="https://${TAILSCALE_DNS}/v1"
 fi
 printf '\nSetup complete. Backend: %s\nGateway: http://127.0.0.1:%s/v1\n' "$LLM_BACKEND" "${GATEWAY_PORT:-4000}"
