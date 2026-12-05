@@ -1,54 +1,190 @@
-# GPU LLM Server and Laptop Coding Agent
+# My_agent: GPU Hosted Models, Laptop Coding Tools
 
-Run model inference on an NVIDIA GPU server and use it from your laptop. The agent executes its file and development tools on the laptop workspace; only chat requests go to the GPU server through LiteLLM.
+Run open source model inference on an NVIDIA GPU server and use it from your laptop. **Inference runs on the server; the agent and project tools run locally on the laptop.** This lets the agent inspect and edit your laptop project and run its development commands without copying the project to the GPU machine.
 
-## Deploy on the GPU server
+The repository contains a Compose deployment (`vLLM` or `Ollama` behind LiteLLM), a Python coding agent, shell scripts, and tests.
 
-On Ubuntu 22.04 or 24.04 with an NVIDIA GPU, clone this repository and configure the backend:
+## Architecture
+
+```text
+Laptop project and tools  <---->  Python agent  <----private network---->  LiteLLM :4000  --->  vLLM or Ollama  --->  NVIDIA GPU
+```
+
+The Python agent uses the OpenAI SDK protocol. The gateway also exposes LiteLLM's OpenAI-compatible `/v1` API and Anthropic-compatible `/v1/messages` API. The laptop needs a route to the server and a valid gateway key.
+
+## 1. Deploy the GPU server
+
+### Requirements
+
+- Ubuntu 22.04 or 24.04
+- NVIDIA GPU with a working host NVIDIA driver
+- Internet access for packages, container images, and model downloads
+- Enough GPU memory and disk for the chosen model
+
+### Install
 
 ```bash
 git clone https://github.com/shazed-x/My_agent.git
 cd My_agent
 cp .env.example .env
-# Edit .env: choose LLM_BACKEND and configure the model/API key.
+nano .env
+```
+
+Set `LLM_BACKEND=vllm` or `LLM_BACKEND=ollama` and review the model and GPU settings. Keep `EXPOSE_PUBLIC_PORT=false` when accessing through SSH or Tailscale. An API key set to `changeme` is replaced with a generated key by `setup.sh`.
+
+Run setup:
+
+```bash
+chmod +x setup.sh
 ./setup.sh
 ```
 
-The gateway listens on port 4000. Keep it private. For a laptop connection, use an SSH tunnel:
+The script checks the Ubuntu version and NVIDIA driver, installs Docker/Compose and NVIDIA Container Toolkit if missing, can join Tailscale when `TAILSCALE_AUTHKEY` is configured, applies optional UFW rules, and starts the selected Compose profile. Ollama setup pulls `OLLAMA_DEFAULT_MODEL`.
+
+After deployment, the gateway is on port 4000. Run the health check on the server:
+
+```bash
+./scripts/healthcheck.sh
+```
+
+The check confirms host GPU visibility, authenticated `/v1/models`, and a chat completion round trip. It requires `curl` and a loaded model. View service logs with:
+
+```bash
+docker compose logs -f litellm vllm ollama
+```
+
+Only the selected backend profile is started by setup. To select another backend, change `LLM_BACKEND` in `.env` and rerun `./setup.sh`.
+
+### Ollama model management
+
+Pull additional models with:
+
+```bash
+./scripts/pull_models.sh qwen2.5-coder:32b llama3.1:8b
+```
+
+Set the Ollama model alias/target to a model that exists on the server. vLLM serves the configured `VLLM_MODEL`.
+
+## 2. Connect the laptop privately
+
+### SSH tunnel (recommended)
+
+Run this on your laptop and leave the terminal open:
 
 ```bash
 ssh -N -L 4000:127.0.0.1:4000 USER@GPU_SERVER
 ```
 
-Or connect through your private Tailscale network. Do not expose the gateway to the public internet without additional network controls.
+Replace `USER` and `GPU_SERVER` with your server SSH user and hostname/IP. This forwards the laptop's local port 4000 to the server gateway without opening it publicly.
 
-## Install the coding agent on your laptop
+### Tailscale
 
-Clone this repository on the laptop, then from the repository directory:
+Join both devices to the same private tailnet. Use the server's Tailscale IPv4 address as the base URL, for example:
+
+```text
+http://100.x.y.z:4000/v1
+```
+
+Use `https` only if you have configured TLS in front of the gateway.
+
+## 3. Install and configure the laptop agent
+
+Clone the repository on the laptop, open a terminal in the clone, and install dependencies:
 
 ```bash
+git clone https://github.com/shazed-x/My_agent.git
+cd My_agent
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
-export GPU_AGENT_BASE_URL=http://127.0.0.1:4000/v1
-export GPU_AGENT_API_KEY='API_KEY from the GPU server .env'
-export GPU_AGENT_MODEL=coder
-export GPU_AGENT_WORKSPACE="$HOME/path/to/your/project"
 ```
 
-Use `http://TAILSCALE_IP:4000/v1` for `GPU_AGENT_BASE_URL` when connecting directly over Tailscale. On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1` and set environment variables with `$env:NAME = "value"`.
-
-Run a task:
+Set the gateway connection and the local project directory. The key is the server's `API_KEY` value in its `.env` file; do not commit or paste it into source files.
 
 ```bash
-python -m agent.main "Inspect this project, run its tests, and fix failures"
+export GPU_AGENT_BASE_URL=http://127.0.0.1:4000/v1
+export GPU_AGENT_API_KEY='SERVER_API_KEY'
+export GPU_AGENT_MODEL=coder
+export GPU_AGENT_WORKSPACE="$HOME/path/to/your/project"
+export GPU_AGENT_MAX_ITERATIONS=16
 ```
 
-Choose `default`, `coder`, or `reasoning` with `--model`; add `--stream` for streamed output. Run `python -m agent.main` without a task to be prompted interactively.
+For a Tailscale connection, replace the base URL with `http://TAILSCALE_IP:4000/v1`. `GPU_AGENT_WORKSPACE` is the root directory the tools may access. Use a dedicated project directory to scope access. `.env.agent.example` lists these settings; the CLI reads environment variables directly, so export them in your shell or use a dotenv loader.
 
-The laptop agent can search/read files, create/edit files within `GPU_AGENT_WORKSPACE`, and run allowlisted local development commands with a timeout. See [README_AGENT.md](README_AGENT.md) for details and the optional FastAPI endpoint. The local `.env.agent.example` documents agent settings; keep real credentials out of Git.
+Windows PowerShell:
 
-## Backend utilities
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+$env:GPU_AGENT_BASE_URL = "http://127.0.0.1:4000/v1"
+$env:GPU_AGENT_API_KEY = "SERVER_API_KEY"
+$env:GPU_AGENT_MODEL = "coder"
+$env:GPU_AGENT_WORKSPACE = "$HOME\path\to\your\project"
+```
 
-- `./scripts/healthcheck.sh` checks GPU visibility and makes an authenticated gateway model-list and chat request.
-- `./scripts/pull_models.sh MODEL...` pulls one or more models in Ollama mode.
+## 4. Use the coding agent
+
+One task:
+
+```bash
+python -m agent.main --model coder "Inspect this project, run its tests, and fix failures"
+```
+
+Interactive prompt:
+
+```bash
+python -m agent.main
+```
+
+Stream model text:
+
+```bash
+python -m agent.main --model reasoning --stream "Review the database migration and explain the risks"
+```
+
+Available model aliases are `default`, `coder`, and `reasoning`. `GPU_AGENT_MAX_ITERATIONS` limits the number of model/tool turns per task; raise it for longer work.
+
+### Built-in tools
+
+- `list_files`, `search_files`, and `read_file` for project discovery
+- `write_file` and `edit_file` for local changes
+- `run_shell` for allowlisted commands such as Python, pytest, Ruff, Git, npm, Node, Cargo, Go, and Make
+- `http_fetch` for HTTP(S) pages
+
+Commands run with `shell=False` from the configured workspace and have a timeout. The executable allowlist is in `agent/tools.py`; add commands there when your local workflow needs them. The agent can only use capabilities exposed by its tool registry.
+
+## Optional laptop API
+
+Run a local FastAPI service:
+
+```bash
+python -m agent.main --serve --host 127.0.0.1 --port 8080
+```
+
+Endpoints:
+
+- `GET /health`
+- `POST /chat` with JSON `{"prompt":"Run the project tests","model":"coder","stream":false}`
+
+The API has no separate authentication layer. Keep it bound to localhost unless you add authentication and network controls before allowing remote access.
+
+## Validation and troubleshooting
+
+Run unit tests from the repository:
+
+```bash
+python -m pytest -q
+python -m py_compile agent/*.py tests/test_agent.py
+```
+
+Common issues:
+
+- **Connection refused:** keep the SSH tunnel running; check that LiteLLM is healthy and listening on server port 4000.
+- **401/invalid key:** use the exact server `API_KEY`; restart the tunnel after network changes if needed.
+- **Model unavailable:** check `LLM_BACKEND`, configured model names, Ollama pulls, and service logs.
+- **Out of memory:** choose a smaller/quantized model or reduce context length, GPU memory utilization, or concurrency.
+- **Agent cannot see project files:** confirm `GPU_AGENT_WORKSPACE` points to the intended laptop project and that the laptop user can read/write it.
+- **Command rejected:** add the executable name to the allowlist in `agent/tools.py`; commands are deliberately restricted to listed executables.
+
+See [README_AGENT.md](README_AGENT.md) for the focused laptop runbook. Never commit `.env`, API keys, Tailscale auth keys, or other credentials.
