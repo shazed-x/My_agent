@@ -1,53 +1,54 @@
-# GPU LLM Server — 1-Minute Setup
+# GPU LLM Server and Laptop Coding Agent
 
-Clone-and-run deployment for a rented Ubuntu NVIDIA GPU server (RunPod, Vast.ai, Lambda, or bare-metal VPS). Starts either **vLLM** or **Ollama** behind a unified **LiteLLM** gateway exposing both OpenAI (`/v1/chat/completions`) and Anthropic (`/v1/messages`) endpoints.
+Run model inference on an NVIDIA GPU server and use it from your laptop. The agent executes its file and development tools on the laptop workspace; only chat requests go to the GPU server through LiteLLM.
 
-## Quickstart (on your rented GPU server)
+## Deploy on the GPU server
+
+On Ubuntu 22.04 or 24.04 with an NVIDIA GPU, clone this repository and configure the backend:
 
 ```bash
-git clone https://github.com/<your-username>/gpu-llm-server.git
-cd gpu-llm-server
+git clone https://github.com/shazed-x/My_agent.git
+cd My_agent
 cp .env.example .env
-# Edit .env to choose LLM_BACKEND=vllm or ollama, model, and optional TAILSCALE_AUTHKEY
+# Edit .env: choose LLM_BACKEND and configure the model/API key.
 ./setup.sh
 ```
 
-## Connecting Your Custom Agent
-
-Set the environment variables on your local machine (or wherever your agent runs) and run `agent_client.py`:
+The gateway listens on port 4000. Keep it private. For a laptop connection, use an SSH tunnel:
 
 ```bash
-pip install openai
-export GPU_AGENT_BASE_URL="http://127.0.0.1:4000/v1"   # or your Tailscale IP
-export GPU_AGENT_API_KEY="<API_KEY from .env>"
-python3 agent_client.py
+ssh -N -L 4000:127.0.0.1:4000 USER@GPU_SERVER
 ```
 
-If you are not using Tailscale, open an SSH tunnel from your local machine:
+Or connect through your private Tailscale network. Do not expose the gateway to the public internet without additional network controls.
+
+## Install the coding agent on your laptop
+
+Clone this repository on the laptop, then from the repository directory:
 
 ```bash
-ssh -N -L 4000:127.0.0.1:4000 user@<gpu-server-ip>
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+export GPU_AGENT_BASE_URL=http://127.0.0.1:4000/v1
+export GPU_AGENT_API_KEY='API_KEY from the GPU server .env'
+export GPU_AGENT_MODEL=coder
+export GPU_AGENT_WORKSPACE="$HOME/path/to/your/project"
 ```
 
-## Connecting Claude Code, Codex, or OpenCode
+Use `http://TAILSCALE_IP:4000/v1` for `GPU_AGENT_BASE_URL` when connecting directly over Tailscale. On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1` and set environment variables with `$env:NAME = "value"`.
 
-- **Claude Code** (Anthropic-compatible `/v1/messages` via LiteLLM):
-  ```bash
-  export ANTHROPIC_BASE_URL="http://127.0.0.1:4000"
-  export ANTHROPIC_API_KEY="<API_KEY from .env>"
-  export ANTHROPIC_MODEL="coder"
-  claude
-  ```
-- **OpenAI Codex / OpenCode** (OpenAI-compatible `/v1` endpoint):
-  ```bash
-  export OPENAI_BASE_URL="http://127.0.0.1:4000/v1"
-  export OPENAI_API_KEY="<API_KEY from .env>"
-  ```
-
-## Switching or Pulling Multiple Models (Ollama mode)
-
-Set `LLM_BACKEND=ollama` in `.env`, run `./setup.sh`, then pull additional models anytime:
+Run a task:
 
 ```bash
-./scripts/pull_models.sh qwen2.5-coder:32b deepseek-r1:14b
+python -m agent.main "Inspect this project, run its tests, and fix failures"
 ```
+
+Choose `default`, `coder`, or `reasoning` with `--model`; add `--stream` for streamed output. Run `python -m agent.main` without a task to be prompted interactively.
+
+The laptop agent can search/read files, create/edit files within `GPU_AGENT_WORKSPACE`, and run allowlisted local development commands with a timeout. See [README_AGENT.md](README_AGENT.md) for details and the optional FastAPI endpoint. The local `.env.agent.example` documents agent settings; keep real credentials out of Git.
+
+## Backend utilities
+
+- `./scripts/healthcheck.sh` checks GPU visibility and makes an authenticated gateway model-list and chat request.
+- `./scripts/pull_models.sh MODEL...` pulls one or more models in Ollama mode.
