@@ -32,7 +32,16 @@ python -m agent.main --model coder --stream "Review this code and improve error 
 python -m agent.main  # interactive task prompt
 ```
 
-Windows PowerShell activation: `.venv\\Scripts\\Activate.ps1`.
+On Windows PowerShell, install Tailscale and Python 3.10+, then run:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m agent.bootstrap
+```
+
+On macOS, install Tailscale and Python 3.10+, then run `./setup.sh` from Terminal.
 
 The agent can search/read files, create/edit files within the configured workspace, run allowlisted development commands with a timeout, and fetch HTTP(S) pages. The model runs on the GPU server; project tools execute on your laptop. Increase `GPU_AGENT_MAX_ITERATIONS` for longer tasks.
 
