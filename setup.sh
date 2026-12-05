@@ -30,17 +30,38 @@ if ! dpkg-query -W -f='${Status}' nvidia-container-toolkit 2>/dev/null | grep -q
 fi
 "${SUDO[@]}" nvidia-ctk runtime configure --runtime=docker
 "${SUDO[@]}" systemctl restart docker
-if [[ -n "${TAILSCALE_AUTHKEY:-}" ]]; then
+TAILSCALE_ENABLED=false
+if [[ "${TAILSCALE_ENABLE:-true}" == true ]]; then
   command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | "${SUDO[@]}" sh
-  "${SUDO[@]}" tailscale up --authkey="$TAILSCALE_AUTHKEY" --hostname="${TAILSCALE_HOSTNAME:-gpu-llm-server}" --accept-routes
+  if [[ -n "${TAILSCALE_AUTHKEY:-}" ]]; then
+    "${SUDO[@]}" tailscale up --authkey="$TAILSCALE_AUTHKEY" --hostname="${TAILSCALE_HOSTNAME:-gpu-llm-server}" --accept-routes
+  else
+    TS_STATE=$("${SUDO[@]}" tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("BackendState", "Stopped"))' 2>/dev/null || true)
+    if [[ "$TS_STATE" != Running ]]; then
+      log 'Starting browser-based Tailscale login. Open the login URL printed below.'
+      "${SUDO[@]}" tailscale up --hostname="${TAILSCALE_HOSTNAME:-gpu-llm-server}" --accept-routes || true
+      read -r -p 'After approving this GPU server in your browser, press Enter to continue: ' </dev/tty
+      "${SUDO[@]}" tailscale up --hostname="${TAILSCALE_HOSTNAME:-gpu-llm-server}" --accept-routes
+    fi
+  fi
+  TAILSCALE_ENABLED=true
 fi
 if command -v ufw >/dev/null && "${SUDO[@]}" ufw status | grep -q 'Status: active'; then
   if [[ "${EXPOSE_PUBLIC_PORT:-false}" == true ]]; then "${SUDO[@]}" ufw allow "${GATEWAY_PORT:-4000}/tcp"; fi
-  if ip link show tailscale0 >/dev/null 2>&1; then "${SUDO[@]}" ufw allow in on tailscale0 to any port "${GATEWAY_PORT:-4000}" proto tcp; fi
 fi
 docker compose --profile "$LLM_BACKEND" up -d
 if [[ "$LLM_BACKEND" == ollama ]]; then
   until docker exec gpu-ollama ollama list >/dev/null 2>&1; do sleep 2; done
   docker exec gpu-ollama ollama pull "$OLLAMA_DEFAULT_MODEL"
 fi
+TAILSCALE_URL=""
+if [[ "$TAILSCALE_ENABLED" == true ]]; then
+  "${SUDO[@]}" tailscale serve --bg "${GATEWAY_PORT:-4000}"
+  TAILSCALE_DNS=$("${SUDO[@]}" tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"].get("DNSName", "").rstrip("."))')
+  [[ -n "$TAILSCALE_DNS" ]] && TAILSCALE_URL="https://${TAILSCALE_DNS}/v1"
+fi
 log "Started $LLM_BACKEND. Gateway: http://127.0.0.1:${GATEWAY_PORT:-4000}"
+if [[ -n "$TAILSCALE_URL" ]]; then
+  log "Private Tailscale gateway: $TAILSCALE_URL"
+  log 'Install Tailscale on your laptop and sign in to the same tailnet, then use this URL as GPU_AGENT_BASE_URL.'
+fi

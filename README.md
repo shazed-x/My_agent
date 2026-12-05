@@ -39,7 +39,15 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-The script checks the Ubuntu version and NVIDIA driver, installs Docker/Compose and NVIDIA Container Toolkit if missing, can join Tailscale when `TAILSCALE_AUTHKEY` is configured, applies optional UFW rules, and starts the selected Compose profile. Ollama setup pulls `OLLAMA_DEFAULT_MODEL`.
+The script checks the Ubuntu version and NVIDIA driver, installs Docker/Compose and NVIDIA Container Toolkit if missing, and starts the selected Compose profile. Tailscale login is enabled by default: setup prints a browser login link, waits for you to approve the GPU server, then configures Tailscale Serve for the gateway. Ollama setup pulls `OLLAMA_DEFAULT_MODEL`.
+
+### One-time Tailscale connection
+
+1. On the GPU server, run `./setup.sh` and open the Tailscale login link it prints. Sign in and approve the GPU server. Setup then prints a private `https://...ts.net/v1` gateway URL.
+2. Install Tailscale on your laptop and sign in with the same Tailscale account/tailnet.
+3. Set `GPU_AGENT_BASE_URL` to the printed URL and `GPU_AGENT_API_KEY` to the server's key, then run the agent. No public gateway port or manual SSH tunnel is needed.
+
+For automated deployments, set `TAILSCALE_AUTHKEY` in the server `.env` instead of using the interactive browser login. Set `TAILSCALE_ENABLE=false` to skip Tailscale entirely. Tailscale Serve makes this gateway available only inside the tailnet; the LiteLLM service remains bound to localhost on the server.
 
 After deployment, the gateway is on port 4000. Run the health check on the server:
 
@@ -109,7 +117,7 @@ export GPU_AGENT_WORKSPACE="$HOME/path/to/your/project"
 export GPU_AGENT_MAX_ITERATIONS=16
 ```
 
-For a Tailscale connection, replace the base URL with `http://TAILSCALE_IP:4000/v1`. `GPU_AGENT_WORKSPACE` is the root directory the tools may access. Use a dedicated project directory to scope access. `.env.agent.example` lists these settings; the CLI reads environment variables directly, so export them in your shell or use a dotenv loader.
+For Tailscale, set the base URL to the `https://...ts.net/v1` URL printed by `setup.sh`. `GPU_AGENT_WORKSPACE` is the root directory the tools may access. Use a dedicated project directory to scope access. `.env.agent.example` lists these settings; the CLI reads environment variables directly, so export them in your shell or use a dotenv loader.
 
 Windows PowerShell:
 
