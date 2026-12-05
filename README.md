@@ -19,7 +19,7 @@ The setup creates an isolated Python environment and installs the agent packages
 3. The model alias (`default`, `coder`, or `reasoning`).
 4. The local project directory the agent can access.
 
-The GPU server is discovered automatically from Tailscale by its default name, `gpu-llm-server`; if it cannot be found, setup asks for its URL. The API key is entered once with hidden input. The settings are saved privately under `~/.config/my-agent/.env` (Linux/macOS) or `%APPDATA%\\MyAgent\\.env` (Windows). The API key is not added to the repository.
+The GPU server is discovered automatically from Tailscale by its default name, `gpu-llm-server`; if it cannot be found, setup asks for its URL. My_LLM setup prints the API key at the end; copy it into the laptop wizard once (input is hidden). You never need to open or edit an environment file. The wizard saves everything privately and reuses it on later runs. The settings are saved privately by the setup program under your user configuration directory. The API key is not added to the repository.
 
 ## Run coding tasks
 

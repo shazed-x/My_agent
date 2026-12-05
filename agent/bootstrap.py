@@ -60,6 +60,12 @@ def discover_gateway() -> str | None:
 def main() -> None:
     print("My_agent laptop setup. Your code and tools stay on this computer; only model requests go to your GPU server.\n")
     login_to_tailnet()
+    path = config_path()
+    if path.is_file():
+        reuse = input(f"Agent is already configured at {path}. Reuse these saved settings? [Y/n]: ").strip().lower()
+        if reuse in {"", "y", "yes"}:
+            print("Setup complete. Run `my-agent --workspace /path/to/project` to start coding.")
+            return
     base_url = discover_gateway()
     if base_url:
         print(f"Found GPU server on your tailnet: {base_url}")
@@ -78,7 +84,6 @@ def main() -> None:
         raise SystemExit("Choose default, coder, or reasoning.")
     workspace = input(f"Project folder the agent may edit [{Path.cwd()}]: ").strip() or str(Path.cwd())
     workspace = str(Path(workspace).expanduser().resolve())
-    path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     values = {
         "GPU_AGENT_BASE_URL": base_url,
