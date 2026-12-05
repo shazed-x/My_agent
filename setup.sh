@@ -125,15 +125,9 @@ fi
 
 log 'GPU detected:'
 "${SUDO[@]}" apt-get update -qq
-"${SUDO[@]}" apt-get install -y ca-certificates curl wget git jq unzip zstd build-essential pkg-config python3-dev python3-venv python3-pip ubuntu-drivers-common
+"${SUDO[@]}" apt-get install -y ca-certificates curl wget git jq unzip zstd build-essential pkg-config python3-dev python3-venv python3-pip
 if ! command -v nvidia-smi >/dev/null || ! nvidia-smi >/dev/null 2>&1; then
-  if [[ "$INTERACTIVE" == true ]]; then
-    ask_choice 'NVIDIA driver is missing. Install Ubuntu recommended driver now? (yes/no)' yes 'yes no' DRIVER_CHOICE
-  else DRIVER_CHOICE=yes; fi
-  [[ "$DRIVER_CHOICE" == yes ]] || die 'NVIDIA driver is required. Install it and rerun setup.'
-  "${SUDO[@]}" ubuntu-drivers install
-  printf '\nNVIDIA driver installed. Reboot this server, then rerun ./setup.sh to continue.\n'
-  exit 0
+  die 'NVIDIA driver is missing or unavailable. Install/configure the GPU driver separately, reboot if needed, then rerun setup.'
 fi
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 log 'Installing native Python environment; Docker is not used.'
