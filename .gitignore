@@ -9,3 +9,7 @@ ollama_data/
 .venv/
 
 .pytest_cache/
+
+*.egg-info/
+build/
+dist/

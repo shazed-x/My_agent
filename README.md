@@ -19,7 +19,7 @@ The setup creates an isolated Python environment and installs the agent packages
 3. The model alias (`default`, `coder`, or `reasoning`).
 4. The local project directory the agent can access.
 
-The settings are saved privately under `~/.config/my-agent/.env` (Linux/macOS) or `%APPDATA%\\MyAgent\\.env` (Windows). The API key is not added to the repository.
+The GPU server is discovered automatically from Tailscale by its default name, `gpu-llm-server`; if it cannot be found, setup asks for its URL. The API key is entered once with hidden input. The settings are saved privately under `~/.config/my-agent/.env` (Linux/macOS) or `%APPDATA%\\MyAgent\\.env` (Windows). The API key is not added to the repository.
 
 ## Run coding tasks
 
@@ -27,9 +27,9 @@ Activate the environment if needed, then run:
 
 ```bash
 source .venv/bin/activate
-python -m agent.main "Inspect this project, run its tests, and fix failures"
-python -m agent.main --model coder --stream "Review this code and improve error handling"
-python -m agent.main  # interactive task prompt
+my-agent --workspace /path/to/project "Inspect this project, run its tests, and fix failures"
+my-agent --workspace /path/to/project --model coder --stream "Review this code and improve error handling"
+my-agent --workspace /path/to/project  # interactive task prompt
 ```
 
 On Windows PowerShell, install Tailscale and Python 3.10+, then run:
@@ -38,6 +38,7 @@ On Windows PowerShell, install Tailscale and Python 3.10+, then run:
 py -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+python -m pip install -e .
 python -m agent.bootstrap
 ```
 
@@ -48,7 +49,7 @@ The agent can search/read files, create/edit files within the configured workspa
 ## Optional local API
 
 ```bash
-python -m agent.main --serve --host 127.0.0.1 --port 8080
+my-agent --serve --host 127.0.0.1 --port 8080
 ```
 
 This exposes `GET /health` and `POST /chat` locally. It has no separate authentication, so keep it bound to localhost unless you add access controls.

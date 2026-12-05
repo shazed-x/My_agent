@@ -69,3 +69,11 @@ def test_search_files_finds_source_line(settings):
     results = json.loads(ToolRegistry(settings.workspace).call("search_files", {"query": "needle"}))
     assert results[0]["path"] == "example.py"
     assert results[0]["line"] == 1
+
+
+def test_workspace_can_be_overridden(settings, tmp_path):
+    other = tmp_path / "second-project"
+    other.mkdir()
+    client = Mock()
+    agent = Agent(settings, client=client, workspace=str(other))
+    assert agent.tools.root == other.resolve()

@@ -1,5 +1,7 @@
 """Cross-platform first-run setup for the laptop agent."""
 import os
+import getpass
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -35,15 +37,40 @@ def login_to_tailnet() -> None:
     print("Tailscale is connected.")
 
 
+def discover_gateway() -> str | None:
+    binary = shutil.which("tailscale")
+    if not binary:
+        return None
+    result = subprocess.run([binary, "status", "--json"], text=True, capture_output=True, check=False)
+    if result.returncode:
+        return None
+    try:
+        peers = json.loads(result.stdout).get("Peer", {}).values()
+        target = os.getenv("GPU_AGENT_SERVER_HOSTNAME", "gpu-llm-server").lower()
+        for peer in peers:
+            if peer.get("HostName", "").lower() == target:
+                dns_name = peer.get("DNSName", "").rstrip(".")
+                if dns_name:
+                    return f"https://{dns_name}/v1"
+    except (ValueError, AttributeError):
+        return None
+    return None
+
+
 def main() -> None:
     print("My_agent laptop setup. Your code and tools stay on this computer; only model requests go to your GPU server.\n")
     login_to_tailnet()
-    base_url = input("GPU server Tailscale URL (example https://gpu-llm-server.example.ts.net/v1): ").strip().rstrip("/")
+    base_url = discover_gateway()
+    if base_url:
+        print(f"Found GPU server on your tailnet: {base_url}")
+    else:
+        print("Could not find the GPU server in Tailscale. Confirm it is online and Tailscale Serve is enabled.")
+        base_url = input("GPU server Tailscale URL (example https://gpu-llm-server.example.ts.net/v1): ").strip().rstrip("/")
     if not base_url:
         raise SystemExit("A GPU server URL is required.")
     if not base_url.endswith("/v1"):
         base_url += "/v1"
-    api_key = input("GPU server API key: ").strip()
+    api_key = getpass.getpass("GPU server API key (input hidden): ").strip()
     if not api_key:
         raise SystemExit("An API key is required.")
     model = input("Default model alias [coder] (default/coder/reasoning): ").strip() or "coder"

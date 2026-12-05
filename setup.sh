@@ -8,4 +8,6 @@ command -v "$PYTHON" >/dev/null 2>&1 || { echo 'Install Python 3.10+ first.' >&2
 "$PYTHON" -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -e .
 .venv/bin/python -m agent.bootstrap
+printf '\nReady. Activate with: source .venv/bin/activate\nThen run: my-agent --workspace /path/to/project "Start coding task"\n'

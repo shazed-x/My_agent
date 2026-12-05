@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "my-agent"
+version = "0.2.0"
+description = "Laptop coding agent using private remote GPU inference"
+requires-python = ">=3.10"
+dependencies = [
+  "openai>=1.30,<3",
+  "fastapi>=0.110,<1",
+  "uvicorn[standard]>=0.29,<1",
+  "python-dotenv>=1,<2",
+]
+
+[project.scripts]
+my-agent = "agent.main:main"
+
+[tool.setuptools.packages.find]
+include = ["agent*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,5 +1,6 @@
 """Laptop coding agent using a remote OpenAI-compatible model gateway."""
 import argparse
+from dataclasses import replace
 import json
 from collections.abc import Iterator
 from typing import Any
@@ -12,8 +13,10 @@ SYSTEM_PROMPT = """You are a practical coding agent operating in the user's loca
 
 
 class Agent:
-    def __init__(self, settings: Settings | None = None, client: Any = None, tools: ToolRegistry | None = None):
+    def __init__(self, settings: Settings | None = None, client: Any = None, tools: ToolRegistry | None = None, workspace: str | None = None):
         self.settings = settings or Settings()
+        if workspace:
+            self.settings = replace(self.settings, workspace=workspace)
         self.settings.validate()
         self.client = client or OpenAI(base_url=self.settings.base_url, api_key=self.settings.api_key)
         self.tools = tools or ToolRegistry(self.settings.workspace)
@@ -96,6 +99,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Use a remote GPU model to work in your local project")
     parser.add_argument("prompt", nargs="*")
     parser.add_argument("--model", choices=sorted(ALIASES))
+    parser.add_argument("--workspace", help="Project directory for this task (overrides saved default)")
     parser.add_argument("--stream", action="store_true")
     parser.add_argument("--serve", action="store_true", help="Run the FastAPI server")
     parser.add_argument("--host", default="127.0.0.1")
@@ -105,7 +109,7 @@ def main() -> None:
         import uvicorn
         uvicorn.run(create_app(), host=args.host, port=args.port)
         return
-    agent = Agent()
+    agent = Agent(workspace=args.workspace)
     prompt = " ".join(args.prompt) or input("Task: ")
     if args.stream:
         for part in agent.stream(prompt, args.model):
