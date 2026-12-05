@@ -39,7 +39,7 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-The script checks Ubuntu and the NVIDIA driver, installs native Python tools and LiteLLM, installs the selected backend without Docker, configures systemd services, and connects LiteLLM to the selected local model endpoint. Tailscale login is enabled by default: setup prints a browser login link, waits for you to approve the GPU server, then configures Tailscale Serve for the gateway. Ollama setup pulls `OLLAMA_DEFAULT_MODEL`.
+The script installs common Ubuntu build/download tools, Python development and venv packages, `zstd`, the Hugging Face CLI, LiteLLM, and the selected native backend without Docker. If the NVIDIA driver is missing, it offers Ubuntu’s recommended driver and asks you to reboot before rerunning setup. It configures systemd services and connects LiteLLM to the selected local model endpoint. Tailscale login is enabled by default: setup prints a browser login link, waits for you to approve the GPU server, then configures Tailscale Serve for the gateway. Ollama setup pulls `OLLAMA_DEFAULT_MODEL`.
 
 ### One-time Tailscale connection
 

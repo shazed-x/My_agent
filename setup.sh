@@ -123,19 +123,27 @@ if [[ "$API_KEY" == changeme ]]; then
   export API_KEY
 fi
 
-if ! command -v nvidia-smi >/dev/null || ! nvidia-smi >/dev/null 2>&1; then
-  die 'NVIDIA driver unavailable. Install a supported driver using ubuntu-drivers, reboot, then rerun.'
-fi
 log 'GPU detected:'
+"${SUDO[@]}" apt-get update -qq
+"${SUDO[@]}" apt-get install -y ca-certificates curl wget git jq unzip zstd build-essential pkg-config python3-dev python3-venv python3-pip ubuntu-drivers-common
+if ! command -v nvidia-smi >/dev/null || ! nvidia-smi >/dev/null 2>&1; then
+  if [[ "$INTERACTIVE" == true ]]; then
+    ask_choice 'NVIDIA driver is missing. Install Ubuntu recommended driver now? (yes/no)' yes 'yes no' DRIVER_CHOICE
+  else DRIVER_CHOICE=yes; fi
+  [[ "$DRIVER_CHOICE" == yes ]] || die 'NVIDIA driver is required. Install it and rerun setup.'
+  "${SUDO[@]}" ubuntu-drivers install
+  printf '\nNVIDIA driver installed. Reboot this server, then rerun ./setup.sh to continue.\n'
+  exit 0
+fi
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 log 'Installing native Python environment; Docker is not used.'
-"${SUDO[@]}" apt-get update -qq
-"${SUDO[@]}" apt-get install -y python3-venv python3-pip curl zstd
 NATIVE_ROOT=/opt/gpu-llm-server
 "${SUDO[@]}" mkdir -p "$NATIVE_ROOT"
 "${SUDO[@]}" python3 -m venv "$NATIVE_ROOT/gateway-venv"
 "${SUDO[@]}" "$NATIVE_ROOT/gateway-venv/bin/pip" install --upgrade pip
 "${SUDO[@]}" "$NATIVE_ROOT/gateway-venv/bin/pip" install 'litellm[proxy]'
+"${SUDO[@]}" "$NATIVE_ROOT/gateway-venv/bin/pip" install 'huggingface_hub[cli]'
+"${SUDO[@]}" "$NATIVE_ROOT/gateway-venv/bin/hf" --version
 if [[ "$LLM_BACKEND" == vllm ]]; then
   "${SUDO[@]}" python3 -m venv "$NATIVE_ROOT/vllm-venv"
   "${SUDO[@]}" "$NATIVE_ROOT/vllm-venv/bin/pip" install --upgrade pip
