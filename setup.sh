@@ -130,7 +130,7 @@ log 'GPU detected:'
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 log 'Installing native Python environment; Docker is not used.'
 "${SUDO[@]}" apt-get update -qq
-"${SUDO[@]}" apt-get install -y python3-venv python3-pip curl
+"${SUDO[@]}" apt-get install -y python3-venv python3-pip curl zstd
 NATIVE_ROOT=/opt/gpu-llm-server
 "${SUDO[@]}" mkdir -p "$NATIVE_ROOT"
 "${SUDO[@]}" python3 -m venv "$NATIVE_ROOT/gateway-venv"
