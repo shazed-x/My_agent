@@ -34,6 +34,19 @@ my-agent --workspace ~/projects/my-app --model reasoning "Review the architectur
 
 Aliases are `default`, `coder`, and `reasoning`. Running `my-agent` without a task prompts for one. Use `--workspace` to choose which local project the agent can access. The configured path is used when `--workspace` is omitted.
 
+## Ollama models on the GPU server
+
+When the GPU server was set up with the Ollama backend, model management works over the private Tailscale connection:
+
+```bash
+my-agent models
+my-agent pull qwen2.5-coder:14b
+my-agent use qwen2.5-coder:14b
+my-agent --workspace ~/projects/my-app "inspect this project and run its tests"
+```
+
+`pull` asks for confirmation because the download can use substantial bandwidth and server disk. Add `--yes` to confirm from scripts. Ollama-supported Hugging Face GGUF repositories can be pulled with a tag such as `my-agent pull hf.co/OWNER/REPO:Q4_K_M`. Ollama cannot load every Hugging Face checkpoint format; this path is for models Ollama supports. Model selection persists in the agent's private config. Use `--model default`, `--model coder`, or `--model reasoning` to switch back to a configured alias.
+
 ## Tools
 
 - Search, list, and read project files

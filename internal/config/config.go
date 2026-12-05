@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
 	BaseURL       string `json:"base_url"`
+	OllamaURL     string `json:"ollama_url,omitempty"`
 	Model         string `json:"model"`
 	Workspace     string `json:"workspace"`
 	MaxIterations int    `json:"max_iterations"`
@@ -30,6 +32,9 @@ func Load() Config {
 	}
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = os.Getenv("GPU_AGENT_BASE_URL")
+	}
+	if cfg.OllamaURL == "" && strings.HasSuffix(strings.TrimRight(cfg.BaseURL, "/"), "/v1") {
+		cfg.OllamaURL = strings.TrimSuffix(strings.TrimRight(cfg.BaseURL, "/"), "/v1") + "/ollama"
 	}
 	if cfg.Model == "" {
 		cfg.Model = "coder"

@@ -54,8 +54,8 @@ type Agent struct {
 }
 
 func (a *Agent) init() error {
-	if !Aliases[a.Model] {
-		return fmt.Errorf("model alias must be default, coder, or reasoning")
+	if strings.TrimSpace(a.Model) == "" || strings.ContainsAny(a.Model, "\r\n") {
+		return fmt.Errorf("model must be a configured alias or an Ollama model selected with `my-agent use`")
 	}
 	if a.MaxIterations < 1 {
 		a.MaxIterations = 16
